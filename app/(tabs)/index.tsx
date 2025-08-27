@@ -1,75 +1,147 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import BookCard from '@/components/BookCard';
+import EmptyState from '@/components/EmptyState';
+import LoadingSpinner from '@/components/LoadingSpinner';
+import RecommendationsSection from '@/components/RecommendationsSection';
+import SearchBar from '@/components/SearchBar';
+import Colors from '@/constants/colors';
+import { getTrendingBooks, searchBooks } from '@/service/book-api';
+import type { Book } from '@/types/book';
+import { useQuery } from '@tanstack/react-query';
+import { Stack } from 'expo-router';
+import React, { useState } from 'react';
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { HelloWave } from '@/components/HelloWave';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
+export default function SearchScreen() {
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
 
-export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const { data: books = [], isLoading, error } = useQuery({
+    queryKey: ['books', debouncedQuery],
+    queryFn: () => searchBooks(debouncedQuery),
+    enabled: debouncedQuery.length > 0,
+  });
+
+  const { data: trendingBooks = [], isLoading: isLoadingTrending } = useQuery({
+    queryKey: ['trending-books'],
+    queryFn: getTrendingBooks,
+    staleTime: 1000 * 60 * 30, // 30 minutes
+  });
+
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    setDebouncedQuery('');
+  };
+
+  const renderBook = ({ item }: { item: Book }) => (
+    <BookCard book={item} />
+  );
+
+  const renderContent = () => {
+    if (debouncedQuery.length === 0) {
+      return (
+        <ScrollView 
+          style={styles.scrollContainer}
+          showsVerticalScrollIndicator={false}
+        >
+          <RecommendationsSection 
+            books={trendingBooks} 
+            isLoading={isLoadingTrending}
+          />
+          <EmptyState
+            icon="📚"
+            title="Discover Books"
+            description="Search for your favorite books, authors, or topics to get started"
+          />
+        </ScrollView>
+      );
+    }
+
+    if (isLoading) {
+      return <LoadingSpinner message="Searching books..." />;
+    }
+
+    if (error) {
+      return (
+        <EmptyState
+          icon="⚠️"
+          title="Something went wrong"
+          description="Unable to search books. Please check your connection and try again."
         />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      );
+    }
+
+    if (books.length === 0) {
+      return (
+        <EmptyState
+          icon="🔍"
+          title="No books found"
+          description={`No results found for "${debouncedQuery}". Try a different search term.`}
+        />
+      );
+    }
+
+    return (
+      <FlatList
+        data={books}
+        renderItem={renderBook}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContainer}
+        showsVerticalScrollIndicator={false}
+      />
+    );
+  };
+
+  return (
+   <SafeAreaView style={styles.container}>
+      <Stack.Screen options={{ title: 'Search Books' }} />
+      
+      <SearchBar
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        onClear={handleClearSearch}
+        placeholder="Search books, authors, topics..."
+      />
+
+      {debouncedQuery.length > 0 && books.length > 0 && (
+        <View style={styles.resultsHeader}>
+          <Text style={styles.resultsText}>
+            {books.length} result{books.length !== 1 ? 's' : ''} for "{debouncedQuery}"
+          </Text>
+        </View>
+      )}
+
+      {renderContent()}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    backgroundColor: Colors.light.background,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  scrollContainer: {
+    flex: 1,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  listContainer: {
+    paddingBottom: 20,
+  },
+  resultsHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  resultsText: {
+    fontSize: 14,
+    color: Colors.light.muted,
+    fontWeight: '500',
   },
 });
